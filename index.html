@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT Smart Farm - Virtual ESP32 Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Prompt', sans-serif; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #f1f5f9;
+      color: #1e293b;
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    header h1 { margin: 0 0 6px; color: #0f766e; }
+    header p { margin: 0; color: #64748b; }
+    .status-bar {
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      font-weight: 500;
+      background: #e2e8f0;
+    }
+    .status-ok { background: #dcfce7; color: #166534; }
+    .status-err { background: #fee2e2; color: #991b1b; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+    .card h2 {
+      margin-top: 0;
+      font-size: 1.1rem;
+      color: #0f172a;
+      border-bottom: 2px solid #f1f5f9;
+      padding-bottom: 10px;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      margin: 10px 0 4px;
+      font-weight: 500;
+    }
+    input[type="text"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    input[type="range"] { width: 100%; accent-color: #0d9488; }
+    .slider-val {
+      float: right;
+      color: #0f766e;
+      font-weight: 600;
+    }
+    button {
+      margin-top: 14px;
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      background: #0d9488;
+      color: #ffffff;
+      font-size: 0.95rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover { background: #0f766e; }
+    .btn-secondary { background: #3b82f6; }
+    .btn-secondary:hover { background: #2563eb; }
+    .btn-pump-on { background: #16a34a; }
+    .btn-pump-off { background: #dc2626; }
+    .toggle-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .toggle-row button { margin-top: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    th { background: #f8fafc; color: #475569; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+    }
+    .badge-on { background: #dcfce7; color: #166534; }
+    .badge-off { background: #fee2e2; color: #991b1b; }
+    .table-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>IoT Smart Farm - Virtual ESP32 Dashboard</h1>
+      <p>จำลองการรับ-ส่งข้อมูลเซนเซอร์และสั่งงานอุปกรณ์ผ่าน Supabase REST API</p>
+    </header>
+
+    <div id="statusBar" class="status-bar">กำลังเชื่อมต่อ Supabase...</div>
+
+    <!-- ส่วนที่ 1: จัดการข้อมูลตั้งต้น (Master Data) -->
+    <div class="grid">
+      <div class="card">
+        <h2>1.1 เพิ่มโรงเรือนใหม่ (greenhouses)</h2>
+        <form id="greenhouseForm">
+          <label for="ghName">ชื่อโรงเรือน</label>
+          <input type="text" id="ghName" placeholder="เช่น โรงเรือนเมล่อน A1" required />
+
+          <label for="ghLocation">ตำแหน่ง / โซน</label>
+          <input type="text" id="ghLocation" placeholder="เช่น โซนทิศเหนือ" required />
+
+          <button type="submit">+ เพิ่มโรงเรือน</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>1.2 เพิ่มอุปกรณ์ (devices)</h2>
+        <form id="deviceForm">
+          <label for="deviceGreenhouse">เลือกโรงเรือนที่ติดตั้ง</label>
+          <select id="deviceGreenhouse" required></select>
+
+          <label for="deviceName">ชื่ออุปกรณ์</label>
+          <input type="text" id="deviceName" placeholder="เช่น DHT22_01 หรือ Pump_01" required />
+
+          <label for="deviceType">ประเภทอุปกรณ์</label>
+          <select id="deviceType">
+            <option value="Sensor">Sensor (เซนเซอร์วัดค่า)</option>
+            <option value="Actuator">Actuator (อุปกรณ์สั่งงาน)</option>
+          </select>
+
+          <button type="submit" class="btn-secondary">+ เพิ่มอุปกรณ์</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ส่วนที่ 2 และ 3: จำลองส่งค่าเซนเซอร์ & สั่งงาน Actuator -->
+    <div class="grid">
+      <div class="card">
+        <h2>2. จำลองส่งค่าเซนเซอร์ (ESP32 Telemetry)</h2>
+        <form id="sensorForm">
+          <label for="sensorDevice">เลือกอุปกรณ์เซนเซอร์</label>
+          <select id="sensorDevice" required></select>
+
+          <label>อุณหภูมิ (°C) <span id="tempVal" class="slider-val">28.5</span></label>
+          <input type="range" id="tempSlider" min="15" max="45" step="0.5" value="28.5" />
+
+          <label>ความชื้นสัมพัทธ์ (%) <span id="humVal" class="slider-val">65</span></label>
+          <input type="range" id="humSlider" min="20" max="100" step="1" value="65" />
+
+          <label>ค่าแสง LDR (0 - 4095) <span id="ldrVal" class="slider-val">2048</span></label>
+          <input type="range" id="ldrSlider" min="0" max="4095" step="10" value="2048" />
+
+          <label>ค่าตัวต้านทานปรับค่าได้ VR (0 - 4095) <span id="vrVal" class="slider-val">1500</span></label>
+          <input type="range" id="vrSlider" min="0" max="4095" step="10" value="1500" />
+
+          <button type="submit">ส่งค่าเซนเซอร์เข้า sensor_logs</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>3. สั่งงานอุปกรณ์ (Actuator Control)</h2>
+        <form id="actuatorForm">
+          <label for="actuatorDevice">เลือกอุปกรณ์ควบคุม</label>
+          <select id="actuatorDevice" required></select>
+
+          <label>สถานะปั๊มน้ำ (Water Pump)</label>
+          <select id="pumpStatus">
+            <option value="true">เปิดปั๊มน้ำ (ON)</option>
+            <option value="false">ปิดปั๊มน้ำ (OFF)</option>
+          </select>
+
+          <label>ความสว่างไฟ LED (%) <span id="ledVal" class="slider-val">50</span></label>
+          <input type="range" id="ledSlider" min="0" max="100" step="5" value="50" />
+
+          <label for="commandNote">หมายเหตุคำสั่ง</label>
+          <input type="text" id="commandNote" placeholder="เช่น รดน้ำช่วงเย็น" />
+
+          <button type="submit" class="btn-pump-on">บันทึกคำสั่งลง actuator_logs</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ส่วนแสดงผลข้อมูลล่าสุดจากฐานข้อมูล (SELECT) -->
+    <div class="card" style="margin-bottom: 20px;">
+      <h2>ประวัติค่าเซนเซอร์ล่าสุด (sensor_logs)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Log ID</th>
+              <th>อุปกรณ์</th>
+              <th>อุณหภูมิ (°C)</th>
+              <th>ความชื้น (%)</th>
+              <th>แสง LDR</th>
+              <th>ค่า VR</th>
+              <th>เวลาที่บันทึก</th>
+            </tr>
+          </thead>
+          <tbody id="sensorTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>ประวัติการสั่งงานล่าสุด (actuator_logs)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Action ID</th>
+              <th>อุปกรณ์</th>
+              <th>ปั๊มน้ำ</th>
+              <th>ความสว่าง LED</th>
+              <th>หมายเหตุ</th>
+              <th>เวลาที่สั่งงาน</th>
+            </tr>
+          </thead>
+          <tbody id="actuatorTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
